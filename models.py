@@ -179,6 +179,63 @@ class ApiUsage(db.Model):
     )
 
 
+# ==================== PULSE (discovery from new likes) ====================
+
+class CatalogArtist(db.Model):
+    """Shared cache of catalog metadata about an artist. Not user data: one row per
+    provider artist, reused by every user whose library touches that artist.
+
+    A NULL *_fetched_at means "never asked"; a set one with an empty value means the
+    provider was asked and had nothing, so we don't ask again.
+    """
+    __tablename__ = 'catalog_artists'
+
+    provider = db.Column(db.String(20), primary_key=True)
+    provider_id = db.Column(db.String(64), primary_key=True)
+    name = db.Column(db.String(512))
+    image = db.Column(db.Text)
+    similar = db.Column(db.JSON)   # [{id, name, image}]
+    similar_fetched_at = db.Column(db.DateTime)
+    bio = db.Column(db.Text)
+    bio_fetched_at = db.Column(db.DateTime)
+    # For people credited on records: who else they worked with (see tidal_source).
+    works = db.Column(db.JSON)     # [{artist, tracks, roles, albums}]
+    works_fetched_at = db.Column(db.DateTime)
+
+
+class CatalogAlbum(db.Model):
+    """Shared cache of an album's credits (who produced / mixed / played on it)."""
+    __tablename__ = 'catalog_albums'
+
+    provider = db.Column(db.String(20), primary_key=True)
+    provider_id = db.Column(db.String(64), primary_key=True)
+    title = db.Column(db.String(512))
+    track_count = db.Column(db.Integer)
+    credits = db.Column(db.JSON)   # [{name, id, roles: [str], track_ids, artists?}]
+    credits_fetched_at = db.Column(db.DateTime)
+    review = db.Column(db.Text)
+    review_fetched_at = db.Column(db.DateTime)
+
+
+class PulseState(db.Model):
+    """Per-user Pulse data: the liked-library blob and the progress of its sync job.
+
+    Lives outside `users` on purpose: the session gate loads the user row on every
+    request, and this blob must not ride along.
+    """
+    __tablename__ = 'pulse_states'
+
+    user_id = db.Column(db.String(36), db.ForeignKey('users.id', ondelete='CASCADE'), primary_key=True)
+    library = db.Column(db.Text)             # gzip+base64 JSON, see pulse/library.py
+    library_built_at = db.Column(db.DateTime)
+    sync_status = db.Column(db.String(20), default='idle')  # idle, running, done, error
+    sync_phase = db.Column(db.String(40))
+    sync_done = db.Column(db.Integer, default=0)
+    sync_total = db.Column(db.Integer, default=0)
+    sync_error = db.Column(db.Text)
+    sync_heartbeat_at = db.Column(db.DateTime)
+
+
 # ==================== HELPER FUNCTIONS ====================
 
 def get_or_create_user(spotify_user_id: str, email: str = None, display_name: str = None, avatar_url: str = None):
