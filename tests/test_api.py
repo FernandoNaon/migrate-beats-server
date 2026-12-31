@@ -140,6 +140,80 @@ class BootTests(ApiTestCase):
         self.assertTrue(all(isinstance(value, int) for value in response.json.values()))
 
 
+# ---- a database that was not ready at boot --------------------------------------------
+
+class SchemaSelfHealTests(ApiTestCase):
+    """Production, Dec 2026: a deploy booted before its database was reachable, gave up
+    creating the new tables, and served `relation "pulse_states" does not exist` while
+    its health check said healthy."""
+
+    def setUp(self):
+        super().setUp()
+        self.addCleanup(self.restore_schema)
+        user_id = self.make_user()
+        self.connect_tidal(user_id)
+        self.token = self.sign_in(user_id)
+
+    def restore_schema(self):
+        server._schema_ready = False
+        server._schema_last_try = float("-inf")
+        with server.app.app_context():
+            self.assertTrue(server.ensure_schema())
+
+    def boot_without_the_pulse_table(self):
+        with server.app.app_context():
+            PulseState.__table__.drop(db.engine)
+        server._schema_ready = False
+        server._schema_last_try = float("-inf")
+
+    def database_refusing_setup(self):
+        return mock.patch.object(server.db, "create_all", side_effect=RuntimeError("database unreachable"))
+
+    def test_a_table_missing_after_boot_is_created_by_the_next_request(self):
+        self.boot_without_the_pulse_table()
+        response = self.post("/pulse/status", self.token)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json["sync"]["status"], "idle")
+        with server.app.app_context():
+            self.assertEqual(server._missing_tables(), [])
+
+    def test_while_setup_keeps_failing_requests_get_a_clear_503(self):
+        self.boot_without_the_pulse_table()
+        with self.database_refusing_setup():
+            response = self.post("/pulse/sync", self.token)
+        self.assertEqual(response.status_code, 503)
+        self.assertIn("not ready", response.json["error"])  # JSON, so the client can show it
+
+    def test_health_is_unhealthy_and_names_the_missing_table(self):
+        self.boot_without_the_pulse_table()
+        with self.database_refusing_setup():
+            response = self.client.get("/db/health")
+        self.assertEqual(response.status_code, 500)
+        self.assertEqual(response.json["status"], "unhealthy")
+        self.assertEqual(response.json["missing_tables"], ["pulse_states"])
+
+    def test_health_recovers_on_its_own_once_setup_works(self):
+        self.boot_without_the_pulse_table()
+        with self.database_refusing_setup():
+            self.assertEqual(self.client.get("/db/health").status_code, 500)
+        self.assertEqual(self.client.get("/db/health").status_code, 200)
+        self.assertEqual(self.post("/pulse/status", self.token).status_code, 200)
+
+    def test_failed_setup_is_not_retried_on_every_request(self):
+        self.boot_without_the_pulse_table()
+        with self.database_refusing_setup() as create_all:
+            for _ in range(5):
+                self.assertEqual(self.post("/pulse/status", self.token).status_code, 503)
+        self.assertEqual(create_all.call_count, 1)
+
+    def test_browser_preflight_is_answered_while_not_ready(self):
+        self.boot_without_the_pulse_table()
+        with self.database_refusing_setup():
+            response = self.client.options("/pulse/status", headers={
+                "Origin": server.FRONTEND_URL, "Access-Control-Request-Method": "POST"})
+        self.assertEqual(response.status_code, 200)
+
+
 # ---- the session gate -----------------------------------------------------------------
 
 # Routes that answer without a session, and why that is fine. A new route has to be put

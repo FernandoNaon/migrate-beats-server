@@ -28,6 +28,9 @@ class Config:
         'pool_pre_ping': True,
         'pool_recycle': 300,
     }
+    if SQLALCHEMY_DATABASE_URI.startswith('postgresql'):
+        # Give up on a connection attempt after 10s instead of hanging on it.
+        SQLALCHEMY_ENGINE_OPTIONS['connect_args'] = {'connect_timeout': 10}
 
     # CORS
     FRONTEND_URL = os.environ.get('FRONTEND_URL', 'http://localhost:5173')

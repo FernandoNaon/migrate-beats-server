@@ -4,8 +4,11 @@ import spotipy
 from spotipy.oauth2 import SpotifyOAuth
 from dotenv import load_dotenv
 import os
+import threading
+import time
 import tidalapi
 from datetime import datetime
+from sqlalchemy import inspect as sa_inspect
 
 load_dotenv()
 
@@ -27,6 +30,104 @@ app.config.from_object(get_config())
 
 # Initialize database
 db.init_app(app)
+
+
+# ==================== DATABASE SCHEMA ====================
+
+# Columns added to tables that already existed (db.create_all() never alters a table).
+_COLUMN_ADDS = [
+    ("users", "archaeologist_snapshot", "TEXT"),
+    ("users", "archaeologist_snapshot_built_at", "TIMESTAMP"),
+    # Session-auth refactor: OAuth token storage on identities.
+    ("user_identities", "access_token", "TEXT"),
+    ("user_identities", "refresh_token", "TEXT"),
+    ("user_identities", "token_expires_at", "TIMESTAMP"),
+    ("user_identities", "token_scope", "TEXT"),
+]
+
+SCHEMA_BOOT_WAIT_S = 60       # at boot: how long to wait for the database to be reachable
+SCHEMA_RETRY_EVERY_S = 5      # afterwards: at most one new attempt every few seconds
+
+_schema_ready = False
+_schema_last_try = float("-inf")
+_schema_lock = threading.Lock()
+
+
+def _missing_tables() -> list:
+    existing = set(sa_inspect(db.engine).get_table_names())
+    return sorted(set(db.metadata.tables) - existing)
+
+
+def _add_missing_columns():
+    for table, col, coltype in _COLUMN_ADDS:
+        try:
+            db.session.execute(db.text(f"ALTER TABLE {table} ADD COLUMN IF NOT EXISTS {col} {coltype}"))
+            db.session.commit()
+        except Exception:
+            db.session.rollback()
+            if db.engine.dialect.name != "sqlite":
+                raise
+            # SQLite lacks ADD COLUMN IF NOT EXISTS; fall back to a check + plain ADD.
+            exists = db.session.execute(
+                db.text(f"SELECT 1 FROM pragma_table_info('{table}') WHERE name='{col}'")
+            ).fetchone()
+            if not exists:
+                db.session.execute(db.text(f"ALTER TABLE {table} ADD COLUMN {col} {coltype}"))
+                db.session.commit()
+
+
+def ensure_schema(wait_s: float = 0) -> bool:
+    """Create the tables and columns the code expects. True once they are all there.
+
+    It runs at boot and, until it has succeeded once, again from incoming requests.
+    A single attempt at boot is not enough: in a freshly started container the database
+    may not be reachable for the first seconds, and a server that gives up there keeps
+    running without its new tables (production, Dec 2026: `relation "pulse_states" does
+    not exist` an hour after a deploy that looked healthy).
+
+    wait_s: keep retrying for this long before giving up for now.
+    """
+    global _schema_ready, _schema_last_try
+    if _schema_ready:
+        return True
+    with _schema_lock:
+        if _schema_ready:
+            return True
+        deadline = time.monotonic() + wait_s
+        attempt = 0
+        while True:
+            attempt += 1
+            _schema_last_try = time.monotonic()
+            try:
+                # Both gunicorn workers do this at boot. When a deploy adds a table they
+                # race to create it and the loser gets a duplicate-key error; the next
+                # attempt then finds the table in place.
+                db.create_all()
+                _add_missing_columns()
+                missing = _missing_tables()
+                if missing:
+                    raise RuntimeError(f"tables still missing: {missing}")
+                _schema_ready = True
+                print("[DB] Schema ready", flush=True)
+                return True
+            except Exception as e:
+                db.session.rollback()
+                pause = min(3.0, 0.5 * attempt)
+                again = time.monotonic() + pause <= deadline
+                print(f"[DB] Schema setup failed (attempt {attempt}, {'retrying' if again else 'giving up for now'}): {e}", flush=True)
+                if not again:
+                    return False
+                time.sleep(pause)
+
+
+@app.before_request
+def _schema_gate():
+    """Until the schema is in place, try again; if it still is not, say so plainly."""
+    if _schema_ready or request.method == "OPTIONS" or request.path == "/db/health":
+        return
+    if time.monotonic() - _schema_last_try >= SCHEMA_RETRY_EVERY_S and ensure_schema():
+        return
+    return jsonify({"error": "The database is not ready yet. Try again in a moment."}), 503
 
 # CORS Configuration - support both local and production
 FRONTEND_URL = os.environ.get("FRONTEND_URL", "http://localhost:5173")
@@ -117,9 +218,17 @@ def db_health():
     """Check database health."""
     try:
         db.session.execute(db.text('SELECT 1'))
-        return jsonify({"status": "healthy", "database": "connected"})
     except Exception as e:
         return jsonify({"status": "unhealthy", "error": str(e)}), 500
+    if not ensure_schema():
+        # Reachable, but tables are missing: a deploy in this state must not go live.
+        return jsonify({
+            "status": "unhealthy",
+            "database": "connected",
+            "error": "schema not ready",
+            "missing_tables": _missing_tables(),
+        }), 500
+    return jsonify({"status": "healthy", "database": "connected"})
 
 
 @app.route("/db/stats", methods=["GET"])
@@ -2149,49 +2258,10 @@ def pulse_feed():
     return jsonify(feed)
 
 
-# Create database tables on startup
+# Set up the database schema on startup. If the database cannot be reached within the
+# wait, the server still starts and keeps trying from incoming requests (see ensure_schema).
 with app.app_context():
-    # Both gunicorn workers run this at boot. When a deploy adds a table they race to
-    # create it and the loser gets a duplicate-key error; by then the winner has
-    # committed, so a second pass simply finds every table in place.
-    for attempt in (1, 2):
-        try:
-            db.create_all()
-            print("[DB] Database tables created successfully")
-            break
-        except Exception as e:
-            db.session.rollback()
-            if attempt == 2:
-                print(f"[DB] Warning: Could not create tables: {e}")
-
-    # Idempotent column adds — db.create_all() doesn't alter existing tables.
-    # Wrapped so prod (Postgres) and dev (SQLite) both survive missing-column states.
-    _column_adds = [
-        ("users", "archaeologist_snapshot", "TEXT"),
-        ("users", "archaeologist_snapshot_built_at", "TIMESTAMP"),
-        # Session-auth refactor: OAuth token storage on identities.
-        ("user_identities", "access_token", "TEXT"),
-        ("user_identities", "refresh_token", "TEXT"),
-        ("user_identities", "token_expires_at", "TIMESTAMP"),
-        ("user_identities", "token_scope", "TEXT"),
-    ]
-    for table, col, coltype in _column_adds:
-        try:
-            db.session.execute(db.text(f"ALTER TABLE {table} ADD COLUMN IF NOT EXISTS {col} {coltype}"))
-            db.session.commit()
-        except Exception as e:
-            db.session.rollback()
-            # SQLite lacks ADD COLUMN IF NOT EXISTS; fall back to a check + plain ADD.
-            try:
-                exists = db.session.execute(
-                    db.text(f"SELECT 1 FROM pragma_table_info('{table}') WHERE name='{col}'")
-                ).fetchone()
-                if not exists:
-                    db.session.execute(db.text(f"ALTER TABLE {table} ADD COLUMN {col} {coltype}"))
-                    db.session.commit()
-            except Exception as inner:
-                db.session.rollback()
-                print(f"[DB] Could not ensure column {table}.{col}: {e} / {inner}")
+    ensure_schema(wait_s=SCHEMA_BOOT_WAIT_S)
 
 
 if __name__ == "__main__":
