@@ -17,6 +17,8 @@ from archaeologist.snapshot import build_snapshot, encode_blob, decode_blob
 from archaeologist import analytics as arch_analytics
 from archaeologist import discovery as arch_discovery
 import auth as auth_module
+import tidal_auth
+from pulse import sync as pulse_sync
 
 app = Flask(__name__)
 
@@ -46,8 +48,66 @@ TIDAL_CLIENT_SECRET = os.environ.get("TIDAL_CLIENT_SECRET")
 
 FRONTEND_REDIRECT = os.environ.get("FRONTEND_REDIRECT", "http://localhost:5173/callback")
 
-# Store Tidal sessions in memory
-tidal_sessions = {}
+def _bearer_token():
+    authz = request.headers.get("Authorization", "")
+    return authz[7:].strip() if authz.startswith("Bearer ") else None
+
+
+def _bearer_user():
+    """The user behind this request's session token, or None. Cached per request."""
+    if "bearer_user" not in g:
+        token = _bearer_token()
+        g.bearer_user = auth_module.resolve_session(token) if token else None
+    return g.bearer_user
+
+
+class _RequestTidalSessions:
+    """Stand-in for the old in-memory `tidal_sessions = {session_id: {...}}` dict.
+
+    Tidal logins used to live in that dict: gone on every restart, and invisible to
+    the other gunicorn worker. Tokens are now stored per user (see tidal_auth.py).
+    The older /tidal/* endpoints still do `session_id in tidal_sessions` and
+    `tidal_sessions[session_id]["session"]`; this object answers both from the
+    request's session token, whatever `session_id` the client sends.
+    """
+
+    def _session(self):
+        if "tidal_session" not in g:
+            g.tidal_session = None
+            user = _bearer_user()
+            if user is not None:
+                try:
+                    g.tidal_session = tidal_auth.get_session_for_user(user)
+                    g.tidal_token_at_start = g.tidal_session.access_token
+                except tidal_auth.TidalNotConnected:
+                    pass
+        return g.tidal_session
+
+    def __contains__(self, _session_id):
+        return self._session() is not None
+
+    def __getitem__(self, session_id):
+        session = self._session()
+        if session is None:
+            raise KeyError(session_id)
+        return {"session": session}
+
+
+tidal_sessions = _RequestTidalSessions()
+
+
+@app.after_request
+def _persist_tidal_token_refresh(response):
+    """If tidalapi refreshed the user's tokens during this request, store the new ones."""
+    session = g.get("tidal_session")
+    if session is not None and session.access_token != g.get("tidal_token_at_start"):
+        try:
+            db.session.rollback()  # never commit whatever the failed/finished view left pending
+            tidal_auth.persist_refreshed_tokens(g.bearer_user.id, session)
+        except Exception as e:
+            db.session.rollback()
+            print(f"[AUTH] Could not persist refreshed Tidal tokens: {e}", flush=True)
+    return response
 
 
 # ==================== DATABASE ENDPOINTS ====================
@@ -217,21 +277,23 @@ SESSION_PROTECTED_PATHS = {
     "/archaeologist/playlist_health", "/archaeologist/evolution",
     "/archaeologist/genre_clusters", "/archaeologist/genre_outliers",
     "/archaeologist/hidden_gems", "/archaeologist/co_occurrence",
-    "/auth/me",
+    "/auth/me", "/auth/tidal/disconnect",
     # NOTE: /auth/logout is intentionally NOT protected — it reads the token itself and
     # should succeed (idempotently) even with an expired/invalid session.
 }
+
+
+# Whole prefixes that require a session.
+SESSION_PROTECTED_PREFIXES = ("/pulse/",)
 
 
 @app.before_request
 def _session_auth_gate():
     if request.method == "OPTIONS":
         return  # let CORS preflight through
-    if request.path not in SESSION_PROTECTED_PATHS:
+    if request.path not in SESSION_PROTECTED_PATHS and not request.path.startswith(SESSION_PROTECTED_PREFIXES):
         return
-    authz = request.headers.get("Authorization", "")
-    token = authz[7:].strip() if authz.startswith("Bearer ") else None
-    user = auth_module.resolve_session(token) if token else None
+    user = _bearer_user()
     if not user:
         return jsonify({"error": "Not authenticated"}), 401
     g.user = user
@@ -275,38 +337,43 @@ def auth_spotify_exchange():
 def auth_logout():
     if request.method == "OPTIONS":
         return "", 200
-    authz = request.headers.get("Authorization", "")
-    token = authz[7:].strip() if authz.startswith("Bearer ") else None
-    auth_module.revoke_session(token)
+    auth_module.revoke_session(_bearer_token())
     return jsonify({"success": True})
 
 
 def _auth_me_payload(user, sp=None):
-    """Profile + tier + today's usage for the authed user."""
+    """Profiles of the connected providers + tier + today's usage for the authed user.
+
+    `spotify_user` / `tidal_user` are None when that provider is not connected (or,
+    for Spotify, when its API refuses us), so the client can tell them apart.
+    """
     from datetime import date
-    profile = {}
-    try:
-        if sp is None:
-            sp = auth_module.get_spotify_client_for_user(user, **_SPOTIFY_OAUTH_KWARGS)
-        me = sp.current_user()
-        profile = {
-            "id": me["id"],
-            "display_name": me.get("display_name", me["id"]),
-            "email": me.get("email"),
-            "image": me["images"][0]["url"] if me.get("images") else None,
-            "country": me.get("country"),
-            "product": me.get("product"),
-            "followers": me.get("followers", {}).get("total", 0),
-        }
-    except Exception as e:
-        print(f"[AUTH] profile fetch failed: {e}", flush=True)
+    spotify_profile = None
+    spotify_identity = UserIdentity.query.filter_by(user_id=user.id, provider="spotify").first()
+    if sp is not None or (spotify_identity and spotify_identity.refresh_token):
+        try:
+            if sp is None:
+                sp = auth_module.get_spotify_client_for_user(user, **_SPOTIFY_OAUTH_KWARGS)
+            me = sp.current_user()
+            spotify_profile = {
+                "id": me["id"],
+                "display_name": me.get("display_name", me["id"]),
+                "email": me.get("email"),
+                "image": me["images"][0]["url"] if me.get("images") else None,
+                "country": me.get("country"),
+                "product": me.get("product"),
+                "followers": me.get("followers", {}).get("total", 0),
+            }
+        except Exception as e:
+            print(f"[AUTH] Spotify profile fetch failed: {e}", flush=True)
 
     today = date.today()
     usage = ApiUsage.query.filter_by(user_id=user.id, action="migration", window_start=today).first()
     migrations_today = usage.count if usage else 0
     rate_limit = app.config.get("RATE_LIMIT_MIGRATIONS", 50)
     return {
-        "spotify_user": profile,
+        "spotify_user": spotify_profile,
+        "tidal_user": tidal_auth.profile_for(user),
         "app_user": {
             "id": user.id,
             "email": user.email,
@@ -988,91 +1055,67 @@ def library_stats():
 
 # ==================== TIDAL INTEGRATION ====================
 
-@app.route("/tidal/login", methods=["POST"])
-def tidal_login():
-    """Start Tidal OAuth login flow using device authorization."""
+@app.route("/auth/tidal/start", methods=["POST", "OPTIONS"])
+@app.route("/tidal/login", methods=["POST", "OPTIONS"])  # legacy path
+def auth_tidal_start():
+    """Start a Tidal device-link login. The client shows the link, then polls."""
+    if request.method == "OPTIONS":
+        return "", 200
     try:
-        # Use default tidalapi session (library's built-in credentials)
-        # Custom credentials cause 400 errors with Tidal's device auth flow
-        # The tidalapi library has its own registered client ID
-        tidal_session = tidalapi.Session()
-
-        print(f"[Tidal] Starting OAuth login...")
-
-        # Use login_oauth - this uses tidalapi's internal credentials
-        login, future = tidal_session.login_oauth()
-
-        # Generate a unique session ID
-        import uuid
-        session_id = str(uuid.uuid4())
-
-        tidal_sessions[session_id] = {
-            "session": tidal_session,
-            "future": future,
-            "login": login
-        }
-
-        # Fix URL - tidalapi returns URL without https:// prefix
-        verification_url = login.verification_uri_complete
-        if not verification_url.startswith("http"):
-            verification_url = f"https://{verification_url}"
-
-        print(f"[Tidal] Login URL: {verification_url}")
-        print(f"[Tidal] User code: {login.user_code}")
-
-        return jsonify({
-            "verification_uri": verification_url,
-            "user_code": login.user_code,
-            "session_id": session_id,
-            "expires_in": login.expires_in
-        })
+        login = tidal_auth.start_link_login()
+        # `session_id` is the name older clients know the pending-login handle by.
+        return jsonify({**login, "session_id": login["login_id"]})
     except Exception as e:
         import traceback
         traceback.print_exc()
         return jsonify({"error": str(e)}), 500
 
 
-@app.route("/tidal/check_auth", methods=["POST"])
-def tidal_check_auth():
-    """Check if Tidal authorization has been completed."""
-    data = request.get_json()
-    session_id = data.get("session_id")
+@app.route("/auth/tidal/poll", methods=["POST", "OPTIONS"])
+@app.route("/tidal/check_auth", methods=["POST", "OPTIONS"])  # legacy path
+def auth_tidal_poll():
+    """Check once whether the Tidal link was approved.
 
-    if not session_id or session_id not in tidal_sessions:
-        print(f"[Tidal] Invalid session: {session_id}")
-        return jsonify({"authenticated": False, "error": "Invalid session"}), 200
-
+    On approval: stores the tokens and returns a session token. If the request already
+    carries a valid session, Tidal is linked to that user and the session is kept.
+    """
+    if request.method == "OPTIONS":
+        return "", 200
+    data = request.get_json() or {}
+    login_id = data.get("login_id") or data.get("session_id")
     try:
-        tidal_data = tidal_sessions[session_id]
-        tidal_session = tidal_data["session"]
-        future = tidal_data["future"]
-
-        print(f"[Tidal] Checking auth - future.done(): {future.done()}")
-
-        # Check if the future is done (user completed login)
-        if future.done():
-            try:
-                future.result()  # This will raise if there was an error
-                # Authorization successful
-                user = tidal_session.user
-                print(f"[Tidal] Auth successful! User: {user}")
-                return jsonify({
-                    "authenticated": True,
-                    "user": {
-                        "id": str(user.id) if user else "unknown",
-                        "name": getattr(user, 'name', None) or getattr(user, 'first_name', None) or str(user.id) if user else "Tidal User"
-                    }
-                })
-            except Exception as e:
-                print(f"[Tidal] Future result error: {e}")
-                return jsonify({"authenticated": False, "error": str(e)})
-        else:
-            print(f"[Tidal] Still waiting for user to authorize...")
-            return jsonify({"authenticated": False})
+        tidal_session = tidal_auth.poll_link_login(login_id)
+    except tidal_auth.TidalLinkExpired:
+        return jsonify({"authenticated": False, "expired": True, "error": "Link expired"})
     except Exception as e:
         import traceback
         traceback.print_exc()
-        return jsonify({"error": str(e), "authenticated": False}), 500
+        return jsonify({"authenticated": False, "error": str(e)}), 500
+    if tidal_session is None:
+        return jsonify({"authenticated": False})
+
+    current = _bearer_user()
+    user = tidal_auth.upsert_identity(tidal_session, current_user=current)
+    log_activity(user_id=user.id, action="login", details={"provider": "tidal"})
+    if current is not None and current.id == user.id:
+        session_token = _bearer_token()
+    else:
+        session_token = auth_module.create_session(user.id)
+    payload = _auth_me_payload(user)
+    return jsonify({
+        "authenticated": True,
+        "session_token": session_token,
+        "user": payload["tidal_user"],
+        **payload,
+    })
+
+
+@app.route("/auth/tidal/disconnect", methods=["POST", "OPTIONS"])
+def auth_tidal_disconnect():
+    if request.method == "OPTIONS":
+        return "", 200
+    tidal_auth.disconnect(g.user)
+    return jsonify({"success": True, **_auth_me_payload(g.user)})
 
 
 @app.route("/tidal/playlists", methods=["POST"])
@@ -1081,7 +1124,7 @@ def tidal_playlists():
     data = request.get_json()
     session_id = data.get("session_id")
 
-    if not session_id or session_id not in tidal_sessions:
+    if session_id not in tidal_sessions:
         return jsonify({"error": "Invalid session"}), 400
 
     try:
@@ -1124,7 +1167,7 @@ def tidal_playlist_tracks():
     session_id = data.get("session_id")
     playlist_id = data.get("playlist_id")
 
-    if not session_id or session_id not in tidal_sessions:
+    if session_id not in tidal_sessions:
         return jsonify({"error": "Invalid session"}), 400
     if not playlist_id:
         return jsonify({"error": "Playlist ID required"}), 400
@@ -1170,7 +1213,7 @@ def tidal_delete_playlist():
     session_id = data.get("session_id")
     playlist_id = data.get("playlist_id")
 
-    if not session_id or session_id not in tidal_sessions:
+    if session_id not in tidal_sessions:
         return jsonify({"error": "Invalid session"}), 400
     if not playlist_id:
         return jsonify({"error": "Playlist ID required"}), 400
@@ -1197,7 +1240,7 @@ def tidal_merge_playlists():
     source_playlist_id = data.get("source_playlist_id")  # Playlist to merge FROM (will be deleted)
     target_playlist_id = data.get("target_playlist_id")  # Playlist to merge INTO (will keep)
 
-    if not session_id or session_id not in tidal_sessions:
+    if session_id not in tidal_sessions:
         return jsonify({"error": "Invalid session"}), 400
     if not source_playlist_id or not target_playlist_id:
         return jsonify({"error": "Both source and target playlist IDs required"}), 400
@@ -1253,7 +1296,7 @@ def tidal_search():
     session_id = data.get("session_id")
     query = data.get("query")
 
-    if not session_id or session_id not in tidal_sessions:
+    if session_id not in tidal_sessions:
         return jsonify({"error": "Invalid session"}), 400
     if not query:
         return jsonify({"error": "Query required"}), 400
@@ -1285,7 +1328,7 @@ def tidal_create_playlist():
     description = data.get("description", "")
     track_ids = data.get("track_ids", [])
 
-    if not session_id or session_id not in tidal_sessions:
+    if session_id not in tidal_sessions:
         return jsonify({"error": "Invalid session"}), 400
     if not name:
         return jsonify({"error": "Playlist name required"}), 400
@@ -1322,7 +1365,7 @@ def tidal_liked_songs():
     limit = data.get("limit", 50)
     offset = data.get("offset", 0)
 
-    if not session_id or session_id not in tidal_sessions:
+    if session_id not in tidal_sessions:
         return jsonify({"error": "Invalid session"}), 400
 
     try:
@@ -1373,7 +1416,7 @@ def migrate_tidal_to_spotify():
     playlist_id = data.get("playlist_id")
     playlist_name = data.get("playlist_name")
 
-    if not tidal_session_id or tidal_session_id not in tidal_sessions:
+    if tidal_session_id not in tidal_sessions:
         return jsonify({"error": "Tidal authorization required"}), 400
     if not playlist_id:
         return jsonify({"error": "Playlist ID required"}), 400
@@ -1503,7 +1546,7 @@ def migrate_tidal_tracks():
     target_playlist_id = data.get("target_playlist_id")  # Existing Spotify playlist ID
     add_to_liked = data.get("add_to_liked", False)  # Add to Spotify liked songs
 
-    if not tidal_session_id or tidal_session_id not in tidal_sessions:
+    if tidal_session_id not in tidal_sessions:
         return jsonify({"error": "Tidal authorization required"}), 400
     if not tracks:
         return jsonify({"error": "No tracks provided"}), 400
@@ -1640,7 +1683,7 @@ def migrate_tracks():
     target_playlist_id = data.get("target_playlist_id")  # Existing playlist ID (optional)
     add_to_favorites = data.get("add_to_favorites", False)  # Add to Tidal favorites
 
-    if not tidal_session_id or tidal_session_id not in tidal_sessions:
+    if tidal_session_id not in tidal_sessions:
         return jsonify({"error": "Tidal authorization required"}), 400
     if not tracks:
         return jsonify({"error": "No tracks provided"}), 400
@@ -1755,7 +1798,7 @@ def migrate_playlist():
     playlist_id = data.get("playlist_id")
     playlist_name = data.get("playlist_name")
 
-    if not tidal_session_id or tidal_session_id not in tidal_sessions:
+    if tidal_session_id not in tidal_sessions:
         return jsonify({"error": "Tidal authorization required"}), 400
     if not playlist_id:
         return jsonify({"error": "Playlist ID required"}), 400
@@ -2055,13 +2098,71 @@ def archaeologist_co_occurrence():
     ))
 
 
+# ==================== PULSE (discovery from new likes, Tidal) ====================
+
+PULSE_WINDOWS = (30, 60, 90, 180, 365)
+
+
+def _pulse_requires_tidal():
+    if not tidal_auth.has_identity(g.user):
+        return jsonify({"error": "tidal_not_connected"}), 409
+    return None
+
+
+@app.route("/pulse/status", methods=["POST"])
+def pulse_status():
+    err = _pulse_requires_tidal()
+    if err:
+        return err
+    return jsonify(pulse_sync.status_payload(pulse_sync.get_state(g.user.id)))
+
+
+@app.route("/pulse/sync", methods=["POST"])
+def pulse_sync_start():
+    """Refresh the library from Tidal and fill in missing connections, in the background."""
+    err = _pulse_requires_tidal()
+    if err:
+        return err
+    data = request.get_json(silent=True) or {}
+    started = pulse_sync.start(app, g.user, force=bool(data.get("force")))
+    payload = pulse_sync.status_payload(pulse_sync.get_state(g.user.id))
+    return jsonify({"started": started, **payload})
+
+
+@app.route("/pulse/feed", methods=["POST"])
+def pulse_feed():
+    err = _pulse_requires_tidal()
+    if err:
+        return err
+    data = request.get_json(silent=True) or {}
+    try:
+        window_days = int(data.get("window_days", 60))
+        limit = int(data.get("limit", 30))
+    except (TypeError, ValueError):
+        return jsonify({"error": "window_days and limit must be numbers"}), 400
+    if window_days not in PULSE_WINDOWS:
+        return jsonify({"error": f"window_days must be one of {list(PULSE_WINDOWS)}"}), 400
+    limit = max(1, min(limit, 60))
+    feed = pulse_sync.feed_for(g.user, window_days=window_days, limit=limit)
+    if feed is None:
+        return jsonify({"error": "no_library"}), 404
+    return jsonify(feed)
+
+
 # Create database tables on startup
 with app.app_context():
-    try:
-        db.create_all()
-        print("[DB] Database tables created successfully")
-    except Exception as e:
-        print(f"[DB] Warning: Could not create tables: {e}")
+    # Both gunicorn workers run this at boot. When a deploy adds a table they race to
+    # create it and the loser gets a duplicate-key error; by then the winner has
+    # committed, so a second pass simply finds every table in place.
+    for attempt in (1, 2):
+        try:
+            db.create_all()
+            print("[DB] Database tables created successfully")
+            break
+        except Exception as e:
+            db.session.rollback()
+            if attempt == 2:
+                print(f"[DB] Warning: Could not create tables: {e}")
 
     # Idempotent column adds — db.create_all() doesn't alter existing tables.
     # Wrapped so prod (Postgres) and dev (SQLite) both survive missing-column states.
