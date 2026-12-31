@@ -1,0 +1,29 @@
+name: CI
+
+# Runs on every pull request and on every push to main.
+# With "Wait for CI" enabled on the Railway service, a push to main is only deployed
+# once this workflow has passed.
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  check:
+    name: Tests and image boot
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+
+      # Builds the image from the Dockerfile Railway uses, runs the tests inside it
+      # against a throwaway Postgres, then boots it. Same script as locally.
+      - name: Run the server checks
+        run: bash scripts/check.sh
