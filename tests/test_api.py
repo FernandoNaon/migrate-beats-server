@@ -40,6 +40,9 @@ import tidal_auth  # noqa: E402
 from models import PulseState, Session, User, UserIdentity, db  # noqa: E402
 from pulse import library as pulse_library  # noqa: E402
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from fake_tidal import FakeTidal  # noqa: E402
+
 _no_network = mock.patch(
     "requests.sessions.Session.request",
     side_effect=AssertionError("a test tried to reach the network"),
@@ -545,6 +548,150 @@ class PulseRouteTests(ApiTestCase):
             self.assertEqual(artists(alice), (200, ["Alice Only Band"]))
             self.assertEqual(artists(bob), (200, ["Bob Only Band"]))
             self.assertEqual(artists(carol), (404, []))
+
+
+# ---- playlist manager -----------------------------------------------------------------
+
+class ManagerRouteTests(ApiTestCase):
+    ROUTES = ("/manager/playlists", "/manager/playlist", "/manager/reorder", "/manager/transfer",
+              "/manager/remove", "/manager/create", "/manager/delete")
+
+    def signed_in_with_tidal(self):
+        """(token, that user's in-memory Tidal account)."""
+        user_id = self.make_user()
+        self.tidal_accounts[user_id] = FakeTidal(user_id=new_tidal_id())
+        return self.sign_in(user_id), self.tidal_accounts[user_id]
+
+    def setUp(self):
+        super().setUp()
+        self.tidal_accounts = {}
+
+        def session_for(user, **_kwargs):
+            if user.id not in self.tidal_accounts:
+                raise tidal_auth.TidalNotConnected("Tidal is not connected")
+            return self.tidal_accounts[user.id]
+
+        patcher = mock.patch.object(tidal_auth, "get_session_for_user", side_effect=session_for)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    @staticmethod
+    def at(ids, *indices):
+        return [{"index": index, "id": str(ids[index])} for index in indices]
+
+    def test_these_are_all_the_manager_routes(self):
+        self.assertEqual({path for path, _ in routes() if path.startswith("/manager/")}, set(self.ROUTES))
+
+    def test_without_tidal_every_route_says_so_and_keeps_the_session(self):
+        token = self.sign_in(self.make_user())
+        for path in self.ROUTES:
+            with self.subTest(path=path):
+                response = self.post(path, token)
+                self.assertEqual(response.status_code, 409)
+                self.assertEqual(response.json["error"], "tidal_not_connected")
+        self.assertEqual(self.me(token).status_code, 200)
+
+    def test_each_user_works_on_their_own_tidal_account(self):
+        token_a, tidal_a = self.signed_in_with_tidal()
+        token_b, tidal_b = self.signed_in_with_tidal()
+        mine = tidal_a.add_playlist("A's vault", (1, 2, 3))
+        theirs = tidal_b.add_playlist("B's vault", (4, 5))
+
+        listed_a = self.post("/manager/playlists", token_a).json["playlists"]
+        listed_b = self.post("/manager/playlists", token_b).json["playlists"]
+        self.assertEqual([p["id"] for p in listed_a], [mine])
+        self.assertEqual([p["id"] for p in listed_b], [theirs])
+        # A cannot reach B's playlist by naming its id: it is looked up in A's account.
+        self.assertEqual(self.post("/manager/playlist", token_a, {"playlist_id": theirs}).status_code, 404)
+        self.assertEqual(self.post("/manager/delete", token_a, {"playlist_id": theirs}).status_code, 404)
+        self.assertIn(theirs, tidal_b.playlists)
+
+    def test_reads_a_playlist_with_its_songs(self):
+        token, tidal = self.signed_in_with_tidal()
+        playlist = tidal.add_playlist("Vault", range(1, 151))
+        body = self.post("/manager/playlist", token, {"playlist_id": playlist}).json
+        self.assertEqual((body["name"], body["tracks_total"], len(body["tracks"])), ("Vault", 150, 150))
+        self.assertTrue(body["editable"])
+        self.assertEqual({"uid", "id", "name", "artist", "album", "duration_ms", "image"} - set(body["tracks"][0]), set())
+
+    def test_reorders_and_removes_through_the_api(self):
+        token, tidal = self.signed_in_with_tidal()
+        ids = (1, 2, 3, 4)
+        playlist = tidal.add_playlist("Vault", ids)
+        moved = self.post("/manager/reorder", token, {"playlist_id": playlist, "items": self.at(ids, 0), "to_index": 4})
+        self.assertEqual(moved.status_code, 200)
+        self.assertEqual(tidal.ids(playlist), [2, 3, 4, 1])
+        removed = self.post("/manager/remove", token, {"playlist_id": playlist, "items": [{"index": 3, "id": "1"}]})
+        self.assertEqual(removed.json["playlist"]["tracks_total"], 3)
+        self.assertEqual(tidal.ids(playlist), [2, 3, 4])
+
+    def test_a_move_between_playlists_through_the_api(self):
+        token, tidal = self.signed_in_with_tidal()
+        ids = (1, 2, 3)
+        vault, small = tidal.add_playlist("Vault", ids), tidal.add_playlist("Small", ())
+        body = self.post("/manager/transfer", token, {
+            "source_id": vault, "target_id": small, "items": self.at(ids, 0, 2), "copy": False,
+        }).json
+        self.assertEqual((tidal.ids(vault), tidal.ids(small)), ([2], [1, 3]))
+        self.assertEqual((body["added"], body["removed_indices"]), (["1", "3"], [0, 2]))
+
+    def test_only_an_explicit_move_takes_songs_out_of_the_source(self):
+        token, tidal = self.signed_in_with_tidal()
+        ids = (1, 2, 3)
+        for copy in ("absent", True, "false", 0, None):
+            with self.subTest(copy=copy):
+                vault, small = tidal.add_playlist("Vault", ids), tidal.add_playlist("Small", ())
+                body = {"source_id": vault, "target_id": small, "items": self.at(ids, 0)}
+                if copy != "absent":
+                    body["copy"] = copy
+                self.assertEqual(self.post("/manager/transfer", token, body).status_code, 200)
+                self.assertEqual((tidal.ids(vault), tidal.ids(small)), ([1, 2, 3], [1]))
+
+    def test_a_playlist_edited_somewhere_else_is_a_409_the_client_can_recognise(self):
+        token, tidal = self.signed_in_with_tidal()
+        ids = (1, 2, 3)
+        playlist = tidal.add_playlist("Vault", ids)
+        tidal.edit_elsewhere(playlist, [3, 2, 1])
+        response = self.post("/manager/remove", token, {"playlist_id": playlist, "items": self.at(ids, 0)})
+        self.assertEqual((response.status_code, response.json["error"]), (409, "playlist_changed"))
+        self.assertEqual(tidal.ids(playlist), [3, 2, 1])
+
+    def test_someone_elses_playlist_cannot_be_changed(self):
+        token, tidal = self.signed_in_with_tidal()
+        ids = (1, 2, 3)
+        followed = tidal.add_playlist("Editorial", ids, owner="999")
+        for path, body in (
+            ("/manager/remove", {"playlist_id": followed, "items": self.at(ids, 0)}),
+            ("/manager/reorder", {"playlist_id": followed, "items": self.at(ids, 0), "to_index": 2}),
+            ("/manager/delete", {"playlist_id": followed}),
+        ):
+            with self.subTest(path=path):
+                response = self.post(path, token, body)
+                self.assertEqual((response.status_code, response.json["error"]), (403, "not_editable"))
+        self.assertEqual(tidal.ids(followed), [1, 2, 3])
+
+    def test_a_malformed_request_is_a_400_not_a_crash(self):
+        token, tidal = self.signed_in_with_tidal()
+        playlist = tidal.add_playlist("Vault", (1, 2, 3))
+        for path, body in (
+            ("/manager/playlist", {}),
+            ("/manager/remove", {"playlist_id": playlist, "items": "all"}),
+            ("/manager/reorder", {"playlist_id": playlist, "items": [{"index": 0, "id": "1"}], "to_index": "end"}),
+            ("/manager/transfer", {"source_id": playlist, "target_id": playlist, "items": [{"index": 0, "id": "1"}]}),
+            ("/manager/create", {"name": "  "}),
+            ("/manager/remove", ["not", "an", "object"]),
+        ):
+            with self.subTest(path=path, body=str(body)[:40]):
+                response = self.post(path, token, body)
+                self.assertEqual((response.status_code, response.json["error"]), (400, "bad_request"))
+        self.assertEqual(tidal.ids(playlist), [1, 2, 3])
+
+    def test_creates_and_deletes_a_playlist(self):
+        token, tidal = self.signed_in_with_tidal()
+        created = self.post("/manager/create", token, {"name": "Late night"}).json
+        self.assertEqual((created["name"], created["tracks_total"]), ("Late night", 0))
+        self.assertEqual(self.post("/manager/delete", token, {"playlist_id": created["id"]}).status_code, 200)
+        self.assertEqual(tidal.playlists, {})
 
 
 if __name__ == "__main__":

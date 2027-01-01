@@ -1,4 +1,4 @@
-# Dockerfile for Migrate Beats Server
+# Dockerfile for Audiora Server
 FROM python:3.11-slim
 
 # Flush print/log output immediately — without this, gunicorn workers buffer stdout

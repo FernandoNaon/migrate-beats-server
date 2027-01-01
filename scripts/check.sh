@@ -14,7 +14,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 RUN="mb-check-$$"
-IMAGE="migrate-beats-server:check"
+IMAGE="audiora-server:check"
 NET="$RUN-net"
 DB="$RUN-db"
 API="$RUN-api"
@@ -31,15 +31,15 @@ step() { printf '\n==> %s\n' "$*"; }
 fail() { printf '\nFAILED: %s\n' "$*" >&2; exit 1; }
 
 # Not a secret: a database that lives for one run on a private Docker network.
-db_url() { echo "postgresql://check:check@$1:5432/migrate_beats_test"; }
+db_url() { echo "postgresql://check:check@$1:5432/audiora_test"; }
 
 start_postgres() {
   docker run --detach --name "$1" --network "$NET" \
-    -e POSTGRES_USER=check -e POSTGRES_PASSWORD=check -e POSTGRES_DB=migrate_beats_test \
+    -e POSTGRES_USER=check -e POSTGRES_PASSWORD=check -e POSTGRES_DB=audiora_test \
     postgres:15-alpine >/dev/null
   for _ in $(seq 1 60); do
     # Over TCP on purpose: during first-time setup Postgres only listens on its socket.
-    if docker exec "$1" pg_isready --quiet --host 127.0.0.1 --username check --dbname migrate_beats_test; then
+    if docker exec "$1" pg_isready --quiet --host 127.0.0.1 --username check --dbname audiora_test; then
       return 0
     fi
     sleep 1

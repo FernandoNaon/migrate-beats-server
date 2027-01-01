@@ -22,6 +22,7 @@ from archaeologist import discovery as arch_discovery
 import auth as auth_module
 import tidal_auth
 from pulse import sync as pulse_sync
+from manager import tidal as manager_tidal
 
 app = Flask(__name__)
 
@@ -183,6 +184,10 @@ class _RequestTidalSessions:
                 except tidal_auth.TidalNotConnected:
                     pass
         return g.tidal_session
+
+    def current(self):
+        """The signed-in user's Tidal session, or None when Tidal is not connected."""
+        return self._session()
 
     def __contains__(self, _session_id):
         return self._session() is not None
@@ -393,7 +398,7 @@ SESSION_PROTECTED_PATHS = {
 
 
 # Whole prefixes that require a session.
-SESSION_PROTECTED_PREFIXES = ("/pulse/",)
+SESSION_PROTECTED_PREFIXES = ("/pulse/", "/manager/")
 
 
 @app.before_request
@@ -2256,6 +2261,62 @@ def pulse_feed():
     if feed is None:
         return jsonify({"error": "no_library"}), 404
     return jsonify(feed)
+
+
+# ==================== PLAYLIST MANAGER (TIDAL) ====================
+# Every route is behind the session gate (SESSION_PROTECTED_PREFIXES) and works on the
+# signed-in user's own Tidal account. The logic lives in manager/tidal.py.
+
+def _manager(handler):
+    session = tidal_sessions.current()
+    if session is None:
+        return jsonify({"error": "tidal_not_connected"}), 409
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        data = {}
+    try:
+        return jsonify(handler(session, data))
+    except manager_tidal.ManagerError as e:
+        return jsonify({"error": e.code, "message": str(e)}), e.status
+
+
+@app.route("/manager/playlists", methods=["POST"])
+def manager_playlists():
+    return _manager(lambda s, d: {"playlists": manager_tidal.list_playlists(s)})
+
+
+@app.route("/manager/playlist", methods=["POST"])
+def manager_playlist():
+    return _manager(lambda s, d: manager_tidal.read_playlist(s, d.get("playlist_id")))
+
+
+@app.route("/manager/reorder", methods=["POST"])
+def manager_reorder():
+    return _manager(lambda s, d: manager_tidal.reorder(s, d.get("playlist_id"), d.get("items"), d.get("to_index")))
+
+
+@app.route("/manager/transfer", methods=["POST"])
+def manager_transfer():
+    # Copies unless the body says `"copy": false`: only an explicit move takes songs out.
+    return _manager(lambda s, d: manager_tidal.transfer(
+        s, d.get("source_id"), d.get("target_id"), d.get("items"),
+        copy=d.get("copy") is not False, to_index=d.get("to_index"),
+    ))
+
+
+@app.route("/manager/remove", methods=["POST"])
+def manager_remove():
+    return _manager(lambda s, d: manager_tidal.remove(s, d.get("playlist_id"), d.get("items")))
+
+
+@app.route("/manager/create", methods=["POST"])
+def manager_create():
+    return _manager(lambda s, d: manager_tidal.create_playlist(s, d.get("name"), d.get("description")))
+
+
+@app.route("/manager/delete", methods=["POST"])
+def manager_delete():
+    return _manager(lambda s, d: manager_tidal.delete_playlist(s, d.get("playlist_id")))
 
 
 # Set up the database schema on startup. If the database cannot be reached within the

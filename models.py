@@ -1,5 +1,5 @@
 """
-Database models for Migrate Beats.
+Database models for Audiora.
 Optimized for free-tier PostgreSQL (minimal storage, JSON caching).
 """
 from datetime import datetime
