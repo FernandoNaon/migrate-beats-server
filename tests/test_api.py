@@ -37,8 +37,10 @@ import app as server  # noqa: E402
 import auth  # noqa: E402
 import crypto  # noqa: E402
 import tidal_auth  # noqa: E402
-from models import PulseState, Session, User, UserIdentity, db  # noqa: E402
+from models import PulseState, Session, ShelfLookup, ShelfRecord, User, UserIdentity, db  # noqa: E402
 from pulse import library as pulse_library  # noqa: E402
+from shelf import musicbrainz as shelf_catalog  # noqa: E402
+from shelf import records as shelf_records  # noqa: E402
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from fake_tidal import FakeTidal  # noqa: E402
@@ -696,3 +698,275 @@ class ManagerRouteTests(ApiTestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+# ---- the record shelf -----------------------------------------------------------------
+
+RELEASE = "89d22128-ad23-4503-91c7-3bcc64ed03fc"        # the pressing in the barcode fixture
+RELEASE_GROUP = "edd57263-df77-3f1a-8803-8beb5d5b1a64"
+UPC = "081227908775"
+EAN = "0081227908775"
+
+
+def shelf_fixture(name):
+    import json
+    with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "fixtures", name)) as handle:
+        return json.load(handle)
+
+
+class ShelfRouteTests(ApiTestCase):
+    ROUTES = ("/shelf/records", "/shelf/lookup", "/shelf/search", "/shelf/add", "/shelf/update", "/shelf/remove")
+
+    def setUp(self):
+        super().setUp()
+        with server.app.app_context():
+            ShelfLookup.query.delete()
+            db.session.commit()
+        self.asked = []          # every query sent to the (fake) record database
+        self.answer = shelf_fixture("musicbrainz_barcode.json")
+
+        def get(params):
+            self.asked.append(params["query"])
+            return (200, self.answer, None) if self.answer is not None else (503, None, 1)
+
+        for patcher in (mock.patch.object(shelf_catalog, "_get", side_effect=get),
+                        mock.patch.object(shelf_catalog, "_sleep")):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def signed_in(self):
+        return self.sign_in(self.make_user())
+
+    def found(self, token, barcode=UPC):
+        return self.post("/shelf/lookup", token, {"barcode": barcode})
+
+    def add(self, token, record, **more):
+        return self.post("/shelf/add", token, {"record": record, **more})
+
+    def shelf(self, token):
+        return self.post("/shelf/records", token).json["records"]
+
+    def test_these_are_all_the_shelf_routes(self):
+        self.assertEqual({path for path, _ in routes() if path.startswith("/shelf/")}, set(self.ROUTES))
+
+    def test_the_shelf_needs_no_music_service(self):
+        token = self.signed_in()  # signed in, nothing connected
+        response = self.post("/shelf/records", token)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json["records"], [])
+
+    # -- looking a record up
+
+    def test_a_barcode_finds_its_pressing(self):
+        response = self.found(self.signed_in())
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json["barcode"], EAN)
+        [match] = response.json["matches"]
+        self.assertEqual((match["title"], match["artist"], match["label"]), ("Fun House", "The Stooges", "Elektra"))
+        self.assertEqual(response.json["owned"], [])
+        self.assertEqual(self.asked, [f"barcode:({UPC} OR {EAN})"])
+
+    def test_the_same_barcode_is_asked_once_however_it_is_spelled(self):
+        token = self.signed_in()
+        first, second = self.found(token, UPC), self.found(token, EAN)
+        self.assertEqual(first.json["matches"], second.json["matches"])
+        self.assertEqual(len(self.asked), 1)
+
+    def test_an_unknown_barcode_is_an_empty_answer_not_an_error(self):
+        self.answer = {"releases": []}
+        response = self.found(self.signed_in())
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json["matches"], [])
+
+    def test_a_mistyped_barcode_is_a_400_and_nobody_is_asked(self):
+        response = self.found(self.signed_in(), "081227908776")
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(response.json["error"], "bad_barcode")
+        self.assertEqual(self.asked, [])
+
+    def test_a_busy_record_database_is_a_503_the_client_can_recognise(self):
+        self.answer = None
+        token = self.signed_in()
+        response = self.found(token)
+        self.assertEqual(response.status_code, 503)
+        self.assertEqual(response.json["error"], "catalog_unavailable")
+        self.assertEqual(len(self.asked), shelf_catalog.TRIES)
+        self.assertEqual(self.me(token).status_code, 200)
+        # Nothing was cached: once it answers again, the lookup works.
+        self.answer = shelf_fixture("musicbrainz_barcode.json")
+        self.assertEqual(len(self.found(token).json["matches"]), 1)
+
+    def test_search_by_artist_and_title(self):
+        self.answer = shelf_fixture("musicbrainz_search.json")
+        response = self.post("/shelf/search", self.signed_in(), {"artist": "The Stooges", "title": "Fun House"})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(len(response.json["matches"]), 8)
+        self.assertEqual(self.asked, ["artist:(the AND stooges) AND release:(fun AND house)"])
+
+    def test_an_empty_search_is_a_400(self):
+        response = self.post("/shelf/search", self.signed_in(), {"artist": " ", "title": ""})
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(response.json["error"], "bad_search")
+
+    # -- adding
+
+    def test_a_found_record_goes_on_the_shelf(self):
+        token = self.signed_in()
+        [match] = self.found(token).json["matches"]
+        added = self.add(token, match)
+        self.assertEqual(added.status_code, 200)
+        [record] = self.shelf(token)
+        self.assertEqual(record["id"], added.json["id"])
+        self.assertEqual((record["title"], record["artist"], record["year"]), ("Fun House", "The Stooges", 2020))
+        self.assertEqual((record["label"], record["catalog_number"], record["medium"]), ("Elektra", "R1 624972", "vinyl"))
+        self.assertEqual(record["barcode"], UPC)
+        self.assertEqual(record["cover"], f"https://coverartarchive.org/release/{RELEASE}/front-250")
+        self.assertEqual(record["cover_alt"], f"https://coverartarchive.org/release-group/{RELEASE_GROUP}/front-250")
+        # Looking it up again says it is already there.
+        self.assertEqual(self.found(token).json["owned"], [RELEASE])
+
+    def test_adding_the_same_pressing_twice_asks_first(self):
+        token = self.signed_in()
+        [match] = self.found(token).json["matches"]
+        first = self.add(token, match)
+        again = self.add(token, match)
+        self.assertEqual(again.status_code, 409)
+        self.assertEqual(again.json["error"], "duplicate")
+        self.assertEqual(again.json["existing"]["id"], first.json["id"])
+        self.assertEqual(len(self.shelf(token)), 1)
+        # The user can still keep a second copy.
+        self.assertEqual(self.add(token, match, allow_duplicate=True).status_code, 200)
+        self.assertEqual(len(self.shelf(token)), 2)
+
+    def test_a_record_typed_in_by_hand(self):
+        token = self.signed_in()
+        added = self.add(token, {"title": "  Demo   tape ", "artist": "Los Vecinos", "year": "1994", "medium": "cassette",
+                                 "notes": "Bought at a show.\nSigned."})
+        self.assertEqual(added.status_code, 200)
+        record = added.json
+        self.assertEqual((record["title"], record["artist"], record["year"]), ("Demo tape", "Los Vecinos", 1994))
+        self.assertEqual((record["source"], record["source_id"], record["cover"]), ("manual", None, None))
+        self.assertEqual((record["medium"], record["format"]), ("cassette", "Cassette"))
+        self.assertEqual(record["notes"], "Bought at a show.\nSigned.")
+        again = self.add(token, {"title": "demo tape", "artist": "los vecinos", "medium": "cassette"})
+        self.assertEqual(again.status_code, 409)
+
+    def test_a_cover_address_is_never_taken_from_the_request(self):
+        token = self.signed_in()
+        by_hand = self.add(token, {"title": "T", "artist": "A", "cover": "https://evil.example/x.png",
+                                   "cover_alt": "javascript:alert(1)"}).json
+        self.assertEqual((by_hand["cover"], by_hand["cover_alt"]), (None, None))
+        found = self.add(token, {"source": "musicbrainz", "source_id": RELEASE, "release_group_id": "not-an-id",
+                                 "title": "T2", "artist": "A", "cover": "https://evil.example/x.png"}).json
+        self.assertEqual(found["cover"], f"https://coverartarchive.org/release/{RELEASE}/front-250")
+        self.assertIsNone(found["cover_alt"])
+
+    def test_what_a_record_must_have(self):
+        token = self.signed_in()
+        for bad in (None, "a string", [], {}, {"title": "No artist"}, {"artist": "No title"}, {"title": " ", "artist": "A"},
+                    {"title": "T", "artist": "A", "year": "next year"}, {"title": "T", "artist": "A", "year": 1200},
+                    {"title": "T", "artist": "A", "year": True}, {"title": "T", "artist": "A", "medium": "8-track"},
+                    {"title": {"x": 1}, "artist": "A"}, {"title": "T", "artist": "A", "notes": 5},
+                    {"title": "T", "artist": "A", "source": "musicbrainz", "source_id": "1 OR 1=1"}):
+            with self.subTest(record=bad):
+                response = self.add(token, bad)
+                self.assertEqual(response.status_code, 400)
+                self.assertEqual(response.json["error"], "bad_record")
+        self.assertEqual(self.shelf(token), [])
+
+    def test_a_shelf_has_a_size_limit(self):
+        token = self.signed_in()
+        with mock.patch.object(shelf_records, "MAX_RECORDS", 2):
+            for n in range(2):
+                self.assertEqual(self.add(token, {"title": f"T{n}", "artist": "A"}).status_code, 200)
+            full = self.add(token, {"title": "T2", "artist": "A"})
+        self.assertEqual(full.status_code, 409)
+        self.assertEqual(full.json["error"], "shelf_full")
+
+    # -- editing and removing
+
+    def test_edit_changes_only_the_named_fields(self):
+        token = self.signed_in()
+        record = self.add(token, {"title": "T", "artist": "A", "year": 1980, "label": "L"}).json
+        changed = self.post("/shelf/update", token, {"id": record["id"], "fields": {"notes": "Gatefold", "year": None}})
+        self.assertEqual(changed.status_code, 200)
+        [now] = self.shelf(token)
+        self.assertEqual((now["title"], now["artist"], now["label"]), ("T", "A", "L"))
+        self.assertEqual((now["notes"], now["year"]), ("Gatefold", None))
+
+    def test_changing_the_medium_replaces_the_printed_format(self):
+        token = self.signed_in()
+        [match] = self.found(token).json["matches"]
+        record = self.add(token, match).json
+        self.assertEqual((record["medium"], record["format"]), ("vinyl", '15×12" Vinyl + 2×7" Vinyl'))
+        same = self.post("/shelf/update", token, {"id": record["id"], "fields": {"medium": "vinyl", "notes": "n"}}).json
+        self.assertEqual(same["format"], '15×12" Vinyl + 2×7" Vinyl')
+        changed = self.post("/shelf/update", token, {"id": record["id"], "fields": {"medium": "cd"}}).json
+        self.assertEqual((changed["medium"], changed["format"]), ("cd", "CD"))
+        unset = self.post("/shelf/update", token, {"id": record["id"], "fields": {"medium": None}}).json
+        self.assertEqual((unset["medium"], unset["format"]), (None, None))
+
+    def test_edit_cannot_blank_the_title_or_touch_other_columns(self):
+        token = self.signed_in()
+        record = self.add(token, {"title": "T", "artist": "A"}).json
+        blank = self.post("/shelf/update", token, {"id": record["id"], "fields": {"title": ""}})
+        self.assertEqual(blank.status_code, 400)
+        nothing = self.post("/shelf/update", token, {"id": record["id"], "fields": {"user_id": "x", "cover": "https://evil.example"}})
+        self.assertEqual(nothing.status_code, 400)
+        [now] = self.shelf(token)
+        self.assertEqual((now["title"], now["cover"]), ("T", None))
+
+    def test_remove_takes_one_record_off(self):
+        token = self.signed_in()
+        keep = self.add(token, {"title": "Keep", "artist": "A"}).json
+        drop = self.add(token, {"title": "Drop", "artist": "A"}).json
+        removed = self.post("/shelf/remove", token, {"id": drop["id"]})
+        self.assertEqual(removed.status_code, 200)
+        self.assertEqual(removed.json, {"removed": drop["id"], "title": "Drop"})
+        self.assertEqual([r["id"] for r in self.shelf(token)], [keep["id"]])
+        self.assertEqual(self.post("/shelf/remove", token, {"id": drop["id"]}).status_code, 404)
+
+    def test_the_newest_record_comes_first(self):
+        token = self.signed_in()
+        for title in ("first", "second", "third"):
+            self.add(token, {"title": title, "artist": "A"})
+        self.assertEqual([r["title"] for r in self.shelf(token)], ["third", "second", "first"])
+
+    # -- one user's shelf is theirs alone
+
+    def test_each_user_sees_and_changes_only_their_own_shelf(self):
+        token_a, token_b = self.signed_in(), self.signed_in()
+        [match] = self.found(token_a).json["matches"]
+        mine = self.add(token_a, match).json
+        self.assertEqual(self.shelf(token_b), [])
+        self.assertEqual(self.found(token_b).json["owned"], [])
+        for path, body in (("/shelf/update", {"id": mine["id"], "fields": {"title": "Taken"}}),
+                           ("/shelf/remove", {"id": mine["id"]})):
+            with self.subTest(path=path):
+                response = self.post(path, token_b, body)
+                self.assertEqual(response.status_code, 404)
+                self.assertEqual(response.json["error"], "record_not_found")
+        # B adding the same pressing is not a duplicate of A's copy.
+        self.assertEqual(self.add(token_b, match).status_code, 200)
+        [still] = self.shelf(token_a)
+        self.assertEqual((still["id"], still["title"]), (mine["id"], "Fun House"))
+
+    def test_a_deleted_account_takes_its_shelf_with_it(self):
+        user_id = self.make_user()
+        token = self.sign_in(user_id)
+        self.add(token, {"title": "T", "artist": "A"})
+        with server.app.app_context():
+            db.session.delete(db.session.get(User, user_id))
+            db.session.commit()
+            self.assertEqual(ShelfRecord.query.filter_by(user_id=user_id).count(), 0)
+
+    def test_a_malformed_request_is_a_400_or_404_not_a_crash(self):
+        token = self.signed_in()
+        for path, body, expected in (("/shelf/lookup", {}, 400), ("/shelf/lookup", {"barcode": {"$gt": ""}}, 400),
+                                     ("/shelf/search", {"artist": ["x"], "title": 5}, 400), ("/shelf/add", {}, 400),
+                                     ("/shelf/update", {}, 404), ("/shelf/update", {"id": ["x"]}, 404),
+                                     ("/shelf/remove", {"id": 12}, 404)):
+            with self.subTest(path=path, body=body):
+                self.assertEqual(self.post(path, token, body).status_code, expected)
+        not_json = self.client.post("/shelf/add", data="not json", headers=bearer(token))
+        self.assertEqual(not_json.status_code, 400)
