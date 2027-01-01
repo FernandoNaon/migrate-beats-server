@@ -48,8 +48,11 @@ start_postgres() {
 }
 
 start_api() {  # start_api <container> <database host>
+  # FRONTEND_URL ends in a slash on purpose: that is how an address gets pasted into a
+  # host's settings, and the site must still be let in.
   docker run --detach --name "$1" --network "$NET" \
     -e DATABASE_URL="$(db_url "$2")" -e FERNET_KEY="$KEY" -e PORT=5000 \
+    -e FRONTEND_URL="https://site.example/" \
     "$IMAGE" >/dev/null
 }
 
@@ -80,12 +83,25 @@ def call(path, body=None, token=None):
             return error.code, {"not_json": raw[:80].decode(errors="replace")}
 
 
+def allowed_site(origin):
+    """Who the server says may call it, asked the way a browser asks before a request."""
+    request = urllib.request.Request(BASE + "/auth/me", method="OPTIONS", headers={
+        "Origin": origin, "Access-Control-Request-Method": "POST"})
+    try:
+        with urllib.request.urlopen(request, timeout=5) as response:
+            return response.headers.get("Access-Control-Allow-Origin")
+    except urllib.error.HTTPError as error:
+        return f"HTTP {error.code}"
+
+
 checks = [
     ("database reachable and tables in place", call("/db/health"), (200, "healthy"), lambda r: (r[0], r[1].get("status"))),
     ("session gate is on", call("/auth/me", {}), 401, lambda r: r[0]),
     ("a session lookup reaches its table", call("/auth/me", {}, token="unknown-session"), 401, lambda r: r[0]),
     ("token encryption key loads", call("/auth/tidal/poll", {"login_id": "x"}), (200, True), lambda r: (r[0], r[1].get("expired"))),
     ("record shelf is behind the gate", call("/shelf/records", {}), 401, lambda r: r[0]),
+    ("the site is let in, as a browser names it", allowed_site("https://site.example"), "https://site.example", lambda r: r),
+    ("another site is not", allowed_site("https://elsewhere.example"), None, lambda r: r),
 ]
 bad = [f"{name}: got {result}" for name, result, expected, read in checks if read(result) != expected]
 if bad:
@@ -99,7 +115,7 @@ wait_healthy() {  # wait_healthy <container> <seconds>
       break  # the server process exited
     fi
     if probe "$1" >/dev/null 2>&1; then
-      echo "healthy: database reachable, tables in place, session gate on, token encryption key loads"
+      echo "healthy: database reachable, tables in place, session gate on, token encryption key loads, site let in"
       return 0
     fi
     sleep 1

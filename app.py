@@ -8,6 +8,7 @@ import threading
 import time
 import tidalapi
 from datetime import datetime
+from urllib.parse import urlsplit
 from sqlalchemy import inspect as sa_inspect
 
 load_dotenv()
@@ -132,8 +133,20 @@ def _schema_gate():
         return
     return jsonify({"error": "The database is not ready yet. Try again in a moment."}), 503
 
+def site_origin(address):
+    """The address as a browser names it when it says where a request comes from: scheme
+    and host, with nothing after. `https://example.app/` and `https://example.app` are the
+    same site, but only the second ever arrives in the `Origin` header, so a trailing slash
+    in the setting would lock the site out of its own server."""
+    address = (address or "").strip()
+    parts = urlsplit(address)
+    if parts.scheme and parts.netloc:
+        return f"{parts.scheme}://{parts.netloc}"
+    return address.rstrip("/")
+
+
 # CORS Configuration - support both local and production
-FRONTEND_URL = os.environ.get("FRONTEND_URL", "http://localhost:5173")
+FRONTEND_URL = site_origin(os.environ.get("FRONTEND_URL", "http://localhost:5173"))
 CORS(app,
      supports_credentials=True,
      origins=[FRONTEND_URL, "http://localhost:5173", "http://127.0.0.1:5173"],
