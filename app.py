@@ -23,6 +23,8 @@ import auth as auth_module
 import tidal_auth
 from pulse import sync as pulse_sync
 from manager import tidal as manager_tidal
+from shelf import musicbrainz as shelf_catalog
+from shelf import records as shelf_records
 
 app = Flask(__name__)
 
@@ -398,7 +400,7 @@ SESSION_PROTECTED_PATHS = {
 
 
 # Whole prefixes that require a session.
-SESSION_PROTECTED_PREFIXES = ("/pulse/", "/manager/")
+SESSION_PROTECTED_PREFIXES = ("/pulse/", "/manager/", "/shelf/")
 
 
 @app.before_request
@@ -2317,6 +2319,58 @@ def manager_create():
 @app.route("/manager/delete", methods=["POST"])
 def manager_delete():
     return _manager(lambda s, d: manager_tidal.delete_playlist(s, d.get("playlist_id")))
+
+
+# ==================== RECORD SHELF (physical collection) ====================
+# Behind the session gate (SESSION_PROTECTED_PREFIXES). Needs no music service: the shelf
+# belongs to the signed-in user. Lookups go to MusicBrainz (shelf/musicbrainz.py); the
+# records themselves live in our database (shelf/records.py).
+
+def _shelf(handler):
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        data = {}
+    try:
+        return jsonify(handler(g.user, data))
+    except (shelf_records.ShelfError, shelf_catalog.CatalogError) as e:
+        return jsonify({"error": e.code, "message": str(e), **getattr(e, "extra", {})}), e.status
+
+
+def _with_owned(user, matches):
+    return {"matches": matches, "owned": shelf_records.owned_ids(user, [m["source_id"] for m in matches])}
+
+
+@app.route("/shelf/records", methods=["POST"])
+def shelf_list():
+    return _shelf(lambda user, d: shelf_records.list_records(user))
+
+
+@app.route("/shelf/lookup", methods=["POST"])
+def shelf_lookup():
+    def lookup(user, d):
+        found = shelf_catalog.by_barcode(d.get("barcode"))
+        return {"barcode": found["barcode"], **_with_owned(user, found["matches"])}
+    return _shelf(lookup)
+
+
+@app.route("/shelf/search", methods=["POST"])
+def shelf_search():
+    return _shelf(lambda user, d: _with_owned(user, shelf_catalog.search(d.get("artist"), d.get("title"))))
+
+
+@app.route("/shelf/add", methods=["POST"])
+def shelf_add():
+    return _shelf(lambda user, d: shelf_records.add(user, d.get("record"), allow_duplicate=d.get("allow_duplicate") is True))
+
+
+@app.route("/shelf/update", methods=["POST"])
+def shelf_update():
+    return _shelf(lambda user, d: shelf_records.update(user, d.get("id"), d.get("fields")))
+
+
+@app.route("/shelf/remove", methods=["POST"])
+def shelf_remove():
+    return _shelf(lambda user, d: shelf_records.remove(user, d.get("id")))
 
 
 # Set up the database schema on startup. If the database cannot be reached within the

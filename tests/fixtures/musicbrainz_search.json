@@ -1,0 +1,563 @@
+{
+ "created": "2027-01-01T12:22:06.272Z",
+ "count": 28,
+ "offset": 0,
+ "releases": [
+  {
+   "id": "9b86b521-2fe7-4777-b119-0bdf296a7c14",
+   "score": 100,
+   "status-id": "4e304316-386d-3409-af2e-78857eec5cfe",
+   "artist-credit-id": "0ab80c4f-ac2a-32d0-affd-d17f0cf95bb4",
+   "count": 1,
+   "title": "Fun House",
+   "status": "Official",
+   "text-representation": {
+    "language": "eng",
+    "script": "Latn"
+   },
+   "artist-credit": [
+    {
+     "name": "The Stooges",
+     "artist": {
+      "id": "794c6bf2-3241-416f-9b8f-24e2d84a1c4b",
+      "name": "The Stooges",
+      "sort-name": "Stooges, The"
+     }
+    }
+   ],
+   "release-group": {
+    "id": "edd57263-df77-3f1a-8803-8beb5d5b1a64",
+    "type-id": "f529b476-6e62-324f-b0aa-1f3e33d313fc",
+    "primary-type-id": "f529b476-6e62-324f-b0aa-1f3e33d313fc",
+    "title": "Fun House",
+    "primary-type": "Album"
+   },
+   "date": "2009-12-09",
+   "country": "JP",
+   "release-events": [
+    {
+     "date": "2009-12-09",
+     "area": {
+      "id": "2db42837-c832-3c27-b4a3-08198f75693c",
+      "name": "Japan",
+      "sort-name": "Japan",
+      "iso-3166-1-codes": [
+       "JP"
+      ]
+     }
+    }
+   ],
+   "barcode": "4943674095568",
+   "asin": "B002QVBX5M",
+   "label-info": [
+    {
+     "catalog-number": "WPCR-13730",
+     "label": {
+      "id": "873f9f75-af68-4872-98e2-431058e4c9a9",
+      "name": "Elektra"
+     }
+    }
+   ],
+   "track-count": 7,
+   "media": [
+    {
+     "id": "d005268b-34ef-3d20-9800-077c562ad5f2",
+     "format": "SHM-CD",
+     "disc-count": 1,
+     "track-count": 7
+    }
+   ],
+   "tags": [
+    {
+     "count": 1,
+     "name": "rock"
+    },
+    {
+     "count": 1,
+     "name": "punk"
+    },
+    {
+     "count": 1,
+     "name": "alternative"
+    },
+    {
+     "count": 1,
+     "name": "psychedelic"
+    },
+    {
+     "count": 1,
+     "name": "garage"
+    },
+    {
+     "count": 1,
+     "name": "proto punk"
+    }
+   ]
+  },
+  {
+   "id": "cbba0ac0-0dc7-46aa-9754-08dfaeb1f1c0",
+   "score": 100,
+   "status-id": "4e304316-386d-3409-af2e-78857eec5cfe",
+   "packaging-id": "ec27701a-4a22-37f4-bfac-6616e0f9750a",
+   "artist-credit-id": "0ab80c4f-ac2a-32d0-affd-d17f0cf95bb4",
+   "count": 1,
+   "title": "Fun House",
+   "status": "Official",
+   "packaging": "Jewel Case",
+   "text-representation": {
+    "language": "eng",
+    "script": "Latn"
+   },
+   "artist-credit": [
+    {
+     "name": "The Stooges",
+     "artist": {
+      "id": "794c6bf2-3241-416f-9b8f-24e2d84a1c4b",
+      "name": "The Stooges",
+      "sort-name": "Stooges, The"
+     }
+    }
+   ],
+   "release-group": {
+    "id": "edd57263-df77-3f1a-8803-8beb5d5b1a64",
+    "type-id": "f529b476-6e62-324f-b0aa-1f3e33d313fc",
+    "primary-type-id": "f529b476-6e62-324f-b0aa-1f3e33d313fc",
+    "title": "Fun House",
+    "primary-type": "Album"
+   },
+   "date": "1996-01-25",
+   "country": "JP",
+   "release-events": [
+    {
+     "date": "1996-01-25",
+     "area": {
+      "id": "2db42837-c832-3c27-b4a3-08198f75693c",
+      "name": "Japan",
+      "sort-name": "Japan",
+      "iso-3166-1-codes": [
+       "JP"
+      ]
+     }
+    }
+   ],
+   "barcode": "4943674061129",
+   "asin": "B00005I8U1",
+   "label-info": [
+    {
+     "catalog-number": "WPCR-611",
+     "label": {
+      "id": "873f9f75-af68-4872-98e2-431058e4c9a9",
+      "name": "Elektra"
+     }
+    }
+   ],
+   "track-count": 7,
+   "media": [
+    {
+     "id": "71fa7c9e-80a0-3f09-a1f0-f599e98e78d5",
+     "format": "CD",
+     "disc-count": 1,
+     "track-count": 7
+    }
+   ]
+  },
+  {
+   "id": "68435423-fda5-3409-83c9-f35e1e9ff91d",
+   "score": 100,
+   "status-id": "4e304316-386d-3409-af2e-78857eec5cfe",
+   "packaging-id": "ec27701a-4a22-37f4-bfac-6616e0f9750a",
+   "artist-credit-id": "0ab80c4f-ac2a-32d0-affd-d17f0cf95bb4",
+   "count": 1,
+   "title": "Fun House",
+   "status": "Official",
+   "packaging": "Jewel Case",
+   "text-representation": {
+    "language": "eng",
+    "script": "Latn"
+   },
+   "artist-credit": [
+    {
+     "name": "The Stooges",
+     "artist": {
+      "id": "794c6bf2-3241-416f-9b8f-24e2d84a1c4b",
+      "name": "The Stooges",
+      "sort-name": "Stooges, The"
+     }
+    }
+   ],
+   "release-group": {
+    "id": "edd57263-df77-3f1a-8803-8beb5d5b1a64",
+    "type-id": "f529b476-6e62-324f-b0aa-1f3e33d313fc",
+    "primary-type-id": "f529b476-6e62-324f-b0aa-1f3e33d313fc",
+    "title": "Fun House",
+    "primary-type": "Album"
+   },
+   "date": "1993-11-08",
+   "country": "XE",
+   "release-events": [
+    {
+     "date": "1993-11-08",
+     "area": {
+      "id": "89a675c2-3e37-3518-b83c-418bad59a85a",
+      "name": "Europe",
+      "sort-name": "Europe",
+      "iso-3166-1-codes": [
+       "XE"
+      ]
+     }
+    }
+   ],
+   "barcode": "075596066921",
+   "label-info": [
+    {
+     "catalog-number": "7559-60669-2",
+     "label": {
+      "id": "873f9f75-af68-4872-98e2-431058e4c9a9",
+      "name": "Elektra"
+     }
+    }
+   ],
+   "track-count": 7,
+   "media": [
+    {
+     "id": "e5d2f648-a320-3e09-9984-b10398edb770",
+     "format": "CD",
+     "disc-count": 3,
+     "track-count": 7
+    }
+   ]
+  },
+  {
+   "id": "35df5b90-4649-446e-bbf7-2939a00f27de",
+   "score": 100,
+   "status-id": "4e304316-386d-3409-af2e-78857eec5cfe",
+   "packaging-id": "ec27701a-4a22-37f4-bfac-6616e0f9750a",
+   "artist-credit-id": "0ab80c4f-ac2a-32d0-affd-d17f0cf95bb4",
+   "count": 1,
+   "title": "Fun House",
+   "status": "Official",
+   "packaging": "Jewel Case",
+   "text-representation": {
+    "language": "eng",
+    "script": "Latn"
+   },
+   "artist-credit": [
+    {
+     "name": "The Stooges",
+     "artist": {
+      "id": "794c6bf2-3241-416f-9b8f-24e2d84a1c4b",
+      "name": "The Stooges",
+      "sort-name": "Stooges, The"
+     }
+    }
+   ],
+   "release-group": {
+    "id": "edd57263-df77-3f1a-8803-8beb5d5b1a64",
+    "type-id": "f529b476-6e62-324f-b0aa-1f3e33d313fc",
+    "primary-type-id": "f529b476-6e62-324f-b0aa-1f3e33d313fc",
+    "title": "Fun House",
+    "primary-type": "Album"
+   },
+   "date": "1990",
+   "country": "US",
+   "release-events": [
+    {
+     "date": "1990",
+     "area": {
+      "id": "489ce91b-6658-3307-9877-795b68554c98",
+      "name": "United States",
+      "sort-name": "United States",
+      "iso-3166-1-codes": [
+       "US"
+      ]
+     }
+    }
+   ],
+   "barcode": "075596066921",
+   "label-info": [
+    {
+     "catalog-number": "74071-2",
+     "label": {
+      "id": "873f9f75-af68-4872-98e2-431058e4c9a9",
+      "name": "Elektra"
+     }
+    }
+   ],
+   "track-count": 7,
+   "media": [
+    {
+     "id": "884a1716-4cea-3142-8868-271209463e75",
+     "format": "CD",
+     "disc-count": 1,
+     "track-count": 7
+    }
+   ]
+  },
+  {
+   "id": "65c853d9-2be1-393f-9d76-395b8f4dba7c",
+   "score": 100,
+   "status-id": "4e304316-386d-3409-af2e-78857eec5cfe",
+   "packaging-id": "f7101ce3-0384-39ce-9fde-fbbd0044d35f",
+   "artist-credit-id": "0ab80c4f-ac2a-32d0-affd-d17f0cf95bb4",
+   "count": 1,
+   "title": "Fun House",
+   "status": "Official",
+   "packaging": "Cardboard/Paper Sleeve",
+   "text-representation": {
+    "language": "eng",
+    "script": "Latn"
+   },
+   "artist-credit": [
+    {
+     "name": "The Stooges",
+     "artist": {
+      "id": "794c6bf2-3241-416f-9b8f-24e2d84a1c4b",
+      "name": "The Stooges",
+      "sort-name": "Stooges, The"
+     }
+    }
+   ],
+   "release-group": {
+    "id": "edd57263-df77-3f1a-8803-8beb5d5b1a64",
+    "type-id": "f529b476-6e62-324f-b0aa-1f3e33d313fc",
+    "primary-type-id": "f529b476-6e62-324f-b0aa-1f3e33d313fc",
+    "title": "Fun House",
+    "primary-type": "Album"
+   },
+   "date": "1970",
+   "country": "FR",
+   "release-events": [
+    {
+     "date": "1970",
+     "area": {
+      "id": "08310658-51eb-3801-80de-5a0739207115",
+      "name": "France",
+      "sort-name": "France",
+      "iso-3166-1-codes": [
+       "FR"
+      ]
+     }
+    }
+   ],
+   "barcode": "",
+   "label-info": [
+    {
+     "catalog-number": "42 055",
+     "label": {
+      "id": "873f9f75-af68-4872-98e2-431058e4c9a9",
+      "name": "Elektra"
+     }
+    }
+   ],
+   "track-count": 7,
+   "media": [
+    {
+     "id": "318b9dee-f40f-3006-a6af-32dacd514acd",
+     "format": "12\" Vinyl",
+     "disc-count": 0,
+     "track-count": 7
+    }
+   ]
+  },
+  {
+   "id": "d06364eb-3997-32a5-83d9-96b948967203",
+   "score": 100,
+   "status-id": "4e304316-386d-3409-af2e-78857eec5cfe",
+   "artist-credit-id": "0ab80c4f-ac2a-32d0-affd-d17f0cf95bb4",
+   "count": 1,
+   "title": "Fun House",
+   "status": "Official",
+   "text-representation": {
+    "language": "eng",
+    "script": "Latn"
+   },
+   "artist-credit": [
+    {
+     "name": "The Stooges",
+     "artist": {
+      "id": "794c6bf2-3241-416f-9b8f-24e2d84a1c4b",
+      "name": "The Stooges",
+      "sort-name": "Stooges, The"
+     }
+    }
+   ],
+   "release-group": {
+    "id": "edd57263-df77-3f1a-8803-8beb5d5b1a64",
+    "type-id": "f529b476-6e62-324f-b0aa-1f3e33d313fc",
+    "primary-type-id": "f529b476-6e62-324f-b0aa-1f3e33d313fc",
+    "title": "Fun House",
+    "primary-type": "Album"
+   },
+   "date": "2005",
+   "country": "AU",
+   "release-events": [
+    {
+     "date": "2005",
+     "area": {
+      "id": "106e0bec-b638-3b37-b731-f53d507dc00e",
+      "name": "Australia",
+      "sort-name": "Australia",
+      "iso-3166-1-codes": [
+       "AU"
+      ]
+     }
+    }
+   ],
+   "barcode": "9325583027826",
+   "asin": "B000BD8238",
+   "track-count": 7,
+   "media": [
+    {
+     "id": "2933ff75-f70e-39b7-aaf7-4c2d0b8b5ca5",
+     "format": "CD",
+     "disc-count": 2,
+     "track-count": 7
+    }
+   ]
+  },
+  {
+   "id": "5a983b03-a4a1-4a90-8e07-55d4032511fc",
+   "score": 100,
+   "status-id": "4e304316-386d-3409-af2e-78857eec5cfe",
+   "artist-credit-id": "0ab80c4f-ac2a-32d0-affd-d17f0cf95bb4",
+   "count": 2,
+   "title": "Fun House",
+   "status": "Official",
+   "text-representation": {
+    "language": "eng",
+    "script": "Latn"
+   },
+   "artist-credit": [
+    {
+     "name": "The Stooges",
+     "artist": {
+      "id": "794c6bf2-3241-416f-9b8f-24e2d84a1c4b",
+      "name": "The Stooges",
+      "sort-name": "Stooges, The"
+     }
+    }
+   ],
+   "release-group": {
+    "id": "edd57263-df77-3f1a-8803-8beb5d5b1a64",
+    "type-id": "f529b476-6e62-324f-b0aa-1f3e33d313fc",
+    "primary-type-id": "f529b476-6e62-324f-b0aa-1f3e33d313fc",
+    "title": "Fun House",
+    "primary-type": "Album"
+   },
+   "date": "2005-08-16",
+   "country": "US",
+   "release-events": [
+    {
+     "date": "2005-08-16",
+     "area": {
+      "id": "489ce91b-6658-3307-9877-795b68554c98",
+      "name": "United States",
+      "sort-name": "United States",
+      "iso-3166-1-codes": [
+       "US"
+      ]
+     }
+    }
+   ],
+   "barcode": "081227317522",
+   "asin": "B0009SOFFY",
+   "label-info": [
+    {
+     "catalog-number": "R2 73175",
+     "label": {
+      "id": "c4f2cf49-b57c-4cc1-8061-f54400704ac4",
+      "name": "Rhino"
+     }
+    }
+   ],
+   "track-count": 21,
+   "media": [
+    {
+     "id": "4793ab3f-c747-3e87-9e44-ffba332b9fbf",
+     "format": "CD",
+     "disc-count": 2,
+     "track-count": 7
+    },
+    {
+     "id": "4cc2e6f6-20c4-3703-9b44-cfccd1bd4431",
+     "format": "CD",
+     "disc-count": 1,
+     "track-count": 14
+    }
+   ]
+  },
+  {
+   "id": "a9d24e44-3706-3112-b785-5115a0fb4c82",
+   "score": 100,
+   "status-id": "4e304316-386d-3409-af2e-78857eec5cfe",
+   "packaging-id": "ec27701a-4a22-37f4-bfac-6616e0f9750a",
+   "artist-credit-id": "0ab80c4f-ac2a-32d0-affd-d17f0cf95bb4",
+   "count": 2,
+   "title": "Fun House",
+   "status": "Official",
+   "packaging": "Jewel Case",
+   "text-representation": {
+    "language": "eng",
+    "script": "Latn"
+   },
+   "artist-credit": [
+    {
+     "name": "The Stooges",
+     "artist": {
+      "id": "794c6bf2-3241-416f-9b8f-24e2d84a1c4b",
+      "name": "The Stooges",
+      "sort-name": "Stooges, The"
+     }
+    }
+   ],
+   "release-group": {
+    "id": "edd57263-df77-3f1a-8803-8beb5d5b1a64",
+    "type-id": "f529b476-6e62-324f-b0aa-1f3e33d313fc",
+    "primary-type-id": "f529b476-6e62-324f-b0aa-1f3e33d313fc",
+    "title": "Fun House",
+    "primary-type": "Album"
+   },
+   "date": "2005-08-15",
+   "country": "XE",
+   "release-events": [
+    {
+     "date": "2005-08-15",
+     "area": {
+      "id": "89a675c2-3e37-3518-b83c-418bad59a85a",
+      "name": "Europe",
+      "sort-name": "Europe",
+      "iso-3166-1-codes": [
+       "XE"
+      ]
+     }
+    }
+   ],
+   "barcode": "081227317522",
+   "asin": "B0009SOFFY",
+   "label-info": [
+    {
+     "catalog-number": "8122-73175-2",
+     "label": {
+      "id": "c4f2cf49-b57c-4cc1-8061-f54400704ac4",
+      "name": "Rhino"
+     }
+    }
+   ],
+   "track-count": 21,
+   "media": [
+    {
+     "id": "e38bc7f9-3d9b-337b-9408-e643917fbc3f",
+     "format": "CD",
+     "disc-count": 2,
+     "track-count": 7
+    },
+    {
+     "id": "e9779b2d-46b8-3712-a706-cb07dd21d26d",
+     "format": "CD",
+     "disc-count": 1,
+     "track-count": 14
+    }
+   ]
+  }
+ ]
+}

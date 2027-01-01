@@ -236,6 +236,68 @@ class PulseState(db.Model):
     sync_heartbeat_at = db.Column(db.DateTime)
 
 
+# ==================== RECORD SHELF (physical collection) ====================
+
+class ShelfRecord(db.Model):
+    """One physical record a user owns: found in a record database by barcode or search,
+    or typed in by hand. A user may own two copies of the same pressing, so nothing here
+    is unique."""
+    __tablename__ = 'shelf_records'
+
+    id = db.Column(db.String(36), primary_key=True, default=generate_uuid)
+    user_id = db.Column(db.String(36), db.ForeignKey('users.id', ondelete='CASCADE'), nullable=False)
+    source = db.Column(db.String(20), nullable=False, default='manual')  # musicbrainz, manual
+    source_id = db.Column(db.String(64))      # the release id in that database
+    barcode = db.Column(db.String(32))
+    title = db.Column(db.String(512), nullable=False)
+    artist = db.Column(db.String(512), nullable=False)
+    year = db.Column(db.Integer)
+    label = db.Column(db.String(255))
+    catalog_number = db.Column(db.String(120))
+    format = db.Column(db.String(160))        # as shown: '12" Vinyl', '2×CD'
+    medium = db.Column(db.String(20))         # vinyl, cd, cassette, other
+    country = db.Column(db.String(8))
+    cover = db.Column(db.Text)                # this pressing's cover
+    cover_alt = db.Column(db.Text)            # any pressing's cover, when this one has none
+    notes = db.Column(db.Text)
+    added_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
+    updated_at = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+    __table_args__ = (
+        db.Index('ix_shelf_user_added', 'user_id', 'added_at'),
+    )
+
+    def to_dict(self):
+        return {
+            'id': self.id,
+            'source': self.source,
+            'source_id': self.source_id,
+            'barcode': self.barcode,
+            'title': self.title,
+            'artist': self.artist,
+            'year': self.year,
+            'label': self.label,
+            'catalog_number': self.catalog_number,
+            'format': self.format,
+            'medium': self.medium,
+            'country': self.country,
+            'cover': self.cover,
+            'cover_alt': self.cover_alt,
+            'notes': self.notes,
+            'added_at': self.added_at.isoformat() + 'Z' if self.added_at else None,
+        }
+
+
+class ShelfLookup(db.Model):
+    """Shared cache of record-database answers (not user data), so the same barcode is
+    not asked twice. The database allows about one request per second."""
+    __tablename__ = 'shelf_lookups'
+
+    key = db.Column(db.String(255), primary_key=True)   # 'barcode:<digits>' or 'search:<text>'
+    results = db.Column(db.JSON)                        # [release], empty when nothing matched
+    fetched_at = db.Column(db.DateTime, nullable=False)
+
+
 # ==================== HELPER FUNCTIONS ====================
 
 def get_or_create_user(spotify_user_id: str, email: str = None, display_name: str = None, avatar_url: str = None):

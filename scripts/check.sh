@@ -85,6 +85,7 @@ checks = [
     ("session gate is on", call("/auth/me", {}), 401, lambda r: r[0]),
     ("a session lookup reaches its table", call("/auth/me", {}, token="unknown-session"), 401, lambda r: r[0]),
     ("token encryption key loads", call("/auth/tidal/poll", {"login_id": "x"}), (200, True), lambda r: (r[0], r[1].get("expired"))),
+    ("record shelf is behind the gate", call("/shelf/records", {}), 401, lambda r: r[0]),
 ]
 bad = [f"{name}: got {result}" for name, result, expected, read in checks if read(result) != expected]
 if bad:

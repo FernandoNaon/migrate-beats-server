@@ -1,0 +1,168 @@
+{
+ "created": "2027-01-01T12:22:00.418Z",
+ "count": 1,
+ "offset": 0,
+ "releases": [
+  {
+   "id": "89d22128-ad23-4503-91c7-3bcc64ed03fc",
+   "score": 100,
+   "status-id": "4e304316-386d-3409-af2e-78857eec5cfe",
+   "artist-credit-id": "0ab80c4f-ac2a-32d0-affd-d17f0cf95bb4",
+   "count": 17,
+   "title": "Fun House",
+   "status": "Official",
+   "disambiguation": "50th anniversary",
+   "text-representation": {
+    "language": "eng",
+    "script": "Latn"
+   },
+   "artist-credit": [
+    {
+     "name": "The Stooges",
+     "artist": {
+      "id": "794c6bf2-3241-416f-9b8f-24e2d84a1c4b",
+      "name": "The Stooges",
+      "sort-name": "Stooges, The"
+     }
+    }
+   ],
+   "release-group": {
+    "id": "edd57263-df77-3f1a-8803-8beb5d5b1a64",
+    "type-id": "f529b476-6e62-324f-b0aa-1f3e33d313fc",
+    "primary-type-id": "f529b476-6e62-324f-b0aa-1f3e33d313fc",
+    "title": "Fun House",
+    "primary-type": "Album"
+   },
+   "date": "2020",
+   "country": "US",
+   "release-events": [
+    {
+     "date": "2020",
+     "area": {
+      "id": "489ce91b-6658-3307-9877-795b68554c98",
+      "name": "United States",
+      "sort-name": "United States",
+      "iso-3166-1-codes": [
+       "US"
+      ]
+     }
+    }
+   ],
+   "barcode": "081227908775",
+   "label-info": [
+    {
+     "catalog-number": "R1 624972",
+     "label": {
+      "id": "873f9f75-af68-4872-98e2-431058e4c9a9",
+      "name": "Elektra"
+     }
+    }
+   ],
+   "track-count": 159,
+   "media": [
+    {
+     "id": "8ef5c6fb-f87a-3511-b6d9-2e3f5a4cc218",
+     "format": "12\" Vinyl",
+     "disc-count": 0,
+     "track-count": 5
+    },
+    {
+     "id": "011c6c61-8ebf-3297-997c-b715b41a23d3",
+     "format": "12\" Vinyl",
+     "disc-count": 0,
+     "track-count": 2
+    },
+    {
+     "id": "3808af2d-7a49-362f-9a85-30cdbdd4ba58",
+     "format": "12\" Vinyl",
+     "disc-count": 0,
+     "track-count": 15
+    },
+    {
+     "id": "6523378e-660f-338c-b912-dd7a199986bd",
+     "format": "12\" Vinyl",
+     "disc-count": 0,
+     "track-count": 17
+    },
+    {
+     "id": "5a796647-d058-382c-98f6-b43cbf824b60",
+     "format": "12\" Vinyl",
+     "disc-count": 0,
+     "track-count": 16
+    },
+    {
+     "id": "61d6ee33-a42e-3185-a5aa-f69c2752d321",
+     "format": "12\" Vinyl",
+     "disc-count": 0,
+     "track-count": 15
+    },
+    {
+     "id": "0d2b5b5f-c03d-3509-b135-13f41cc9716a",
+     "format": "12\" Vinyl",
+     "disc-count": 0,
+     "track-count": 14
+    },
+    {
+     "id": "c33989b4-0b77-3cb2-93e1-08561782365d",
+     "format": "12\" Vinyl",
+     "disc-count": 0,
+     "track-count": 12
+    },
+    {
+     "id": "d911e2a0-b72a-37d3-85e6-156d87f1024b",
+     "format": "12\" Vinyl",
+     "disc-count": 0,
+     "track-count": 12
+    },
+    {
+     "id": "f46fb4fe-bc7b-322d-aa1d-9da1245a4ce8",
+     "format": "12\" Vinyl",
+     "disc-count": 0,
+     "track-count": 11
+    },
+    {
+     "id": "c2023076-cfc2-36f0-aee3-22a642d6f32b",
+     "format": "12\" Vinyl",
+     "disc-count": 0,
+     "track-count": 9
+    },
+    {
+     "id": "26a973a9-6fc8-3a0a-a464-8a9ab481a1d5",
+     "format": "12\" Vinyl",
+     "disc-count": 0,
+     "track-count": 6
+    },
+    {
+     "id": "cca1d6ce-bb6e-3748-b140-aafd1e178773",
+     "format": "12\" Vinyl",
+     "disc-count": 0,
+     "track-count": 8
+    },
+    {
+     "id": "1e9f8e7b-85b7-3072-9663-a2408f1812e4",
+     "format": "12\" Vinyl",
+     "disc-count": 0,
+     "track-count": 5
+    },
+    {
+     "id": "cdd42a91-5e1d-3523-bf55-b0ce13a64f78",
+     "format": "12\" Vinyl",
+     "disc-count": 0,
+     "track-count": 8
+    },
+    {
+     "id": "2faed596-280a-32a0-8f69-1047b0f37486",
+     "format": "7\" Vinyl",
+     "disc-count": 0,
+     "track-count": 2
+    },
+    {
+     "id": "c4e7f521-07ed-3f59-9f7e-fbf4dbde6e68",
+     "format": "7\" Vinyl",
+     "disc-count": 0,
+     "track-count": 2
+    }
+   ]
+  }
+ ]
+}
