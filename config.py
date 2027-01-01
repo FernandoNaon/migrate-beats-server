@@ -1,5 +1,5 @@
 """
-Configuration for Migrate Beats API.
+Configuration for Audiora API.
 Supports local development and Railway deployment.
 """
 import os
@@ -14,7 +14,7 @@ class Config:
     SECRET_KEY = os.environ.get('FLASK_SECRET_KEY', 'supersecretkey')
 
     # Database - Railway provides DATABASE_URL automatically
-    SQLALCHEMY_DATABASE_URI = os.environ.get('DATABASE_URL', 'sqlite:///migrate_beats.db')
+    SQLALCHEMY_DATABASE_URI = os.environ.get('DATABASE_URL', 'sqlite:///audiora.db')
 
     # Fix for Railway's postgres:// vs postgresql://
     if SQLALCHEMY_DATABASE_URI and SQLALCHEMY_DATABASE_URI.startswith('postgres://'):
