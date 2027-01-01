@@ -219,6 +219,42 @@ class SchemaSelfHealTests(ApiTestCase):
         self.assertEqual(response.status_code, 200)
 
 
+# ---- which site may call the server ------------------------------------------------------
+
+
+class SiteAddressTests(unittest.TestCase):
+    """FRONTEND_URL is typed by hand into the host's settings. A browser names a site
+    without a trailing slash, so the setting has to be read the same way."""
+
+    def test_a_trailing_slash_is_the_same_site(self):
+        self.assertEqual(server.site_origin("https://audiora.example/"), "https://audiora.example")
+
+    def test_a_path_or_stray_spaces_are_dropped(self):
+        self.assertEqual(server.site_origin("  https://audiora.example/callback \n"), "https://audiora.example")
+
+    def test_a_port_is_kept(self):
+        self.assertEqual(server.site_origin("http://localhost:5173/"), "http://localhost:5173")
+
+    def test_a_plain_address_is_left_alone(self):
+        self.assertEqual(server.site_origin("https://audiora.example"), "https://audiora.example")
+
+    def test_an_empty_setting_stays_empty(self):
+        self.assertEqual(server.site_origin(""), "")
+        self.assertEqual(server.site_origin(None), "")
+
+    def test_the_server_allows_its_site_as_browsers_name_it(self):
+        self.assertFalse(server.FRONTEND_URL.endswith("/"))
+        response = server.app.test_client().options("/auth/tidal/start", headers={
+            "Origin": server.FRONTEND_URL, "Access-Control-Request-Method": "POST",
+            "Access-Control-Request-Headers": "content-type,authorization"})
+        self.assertEqual(response.headers.get("Access-Control-Allow-Origin"), server.FRONTEND_URL)
+
+    def test_another_site_is_not_allowed(self):
+        response = server.app.test_client().options("/auth/tidal/start", headers={
+            "Origin": "https://somewhere-else.example", "Access-Control-Request-Method": "POST"})
+        self.assertIsNone(response.headers.get("Access-Control-Allow-Origin"))
+
+
 # ---- the session gate -----------------------------------------------------------------
 
 # Routes that answer without a session, and why that is fine. A new route has to be put
